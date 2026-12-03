@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uCreate loader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Colours: the uCreate itself. Light plastic body, slate touch panel, blue LEDs,
+   amber for "changed but not sent yet". Every text/background pair below passes
+   WCAG AA (4.5:1). */
+:root{
+  --body:#E4E8EE; --body-2:#D5DBE4; --body-edge:#CBD2DC; --surface:#fff;
+  --panel:#263140; --panel-2:#2F3C4E; --panel-line:#3B4A5F;
+  --led:#49B6FF; --led-soft:rgba(73,182,255,.18); --led-tint:#EAF5FF;
+  --amber:#F4B740; --amber-tint:#FFF6DF;
+  --ink:#18202B; --muted:#525D6B;
+  --on-panel:#E9F0F8; --on-panel-dim:#A3B1C2; --red:#E5484D;
+  --font:"Rubik", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  --r-card:16px; --r-ctl:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--body);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.45}
+::selection{background:var(--led-soft)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.wrap{max-width:1480px;margin:0 auto;padding:24px 28px 56px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:27px;font-weight:600;letter-spacing:-.01em;margin:0 auto 0 0}
+.status{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:15px;margin-right:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:#9AA5B3}
+.dot.on{background:var(--led);box-shadow:0 0 0 4px var(--led-soft)}
+.btn{border:1px solid var(--body-edge);background:#F5F7FA;border-radius:var(--r-ctl);padding:9px 15px;text-decoration:none;color:inherit;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover:not(:disabled){background:#fff}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink);padding:10px 18px;font-weight:500}
+.btn.primary:hover:not(:disabled){background:#2A3646}
+.btn.small{padding:5px 11px;font-size:14px}
+.btn .chg{width:8px;height:8px;border-radius:50%;background:var(--amber)}
+.btn[hidden]{display:none}
+
+.notice{margin:0 0 16px;padding:12px 16px;border-radius:var(--r-ctl);background:var(--surface);border:1px solid var(--body-edge);font-size:15px}
+.notice.err{border-color:var(--red);color:#8f1d21;background:#FFF5F5}
+.log{white-space:pre-wrap;font-size:14px;color:var(--muted)}
+
+/* Two working areas: the device on the left, the sample library on the right, so
+   loops can be dragged straight onto pads and both always show the same state. */
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;align-items:start}
+
+/* the touch panel */
+.panel{background:var(--panel);border-radius:24px;padding:20px 20px 18px;color:var(--on-panel);box-shadow:inset 0 0 0 1px #1d2633, 0 1px 0 #fff}
+.banks{display:grid;gap:12px}
+.row{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:10px}
+.row h2,.extras h2{font-size:15px;font-weight:500;color:var(--on-panel-dim);margin:0 0 0 4px}
+.row .pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.extras{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:16px;padding-top:16px;border-top:1px solid var(--panel-line)}
+.extras h2{margin-bottom:8px}
+.extras .pads{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+.pad{position:relative;min-width:0;background:var(--panel-2);border-radius:var(--r-card);border:2px solid transparent;transition:border-color .15s ease-out}
+.pad.drop{border-color:var(--amber)}
+.pad.active{border-color:var(--led)}
+.pad .hit{display:block;width:100%;text-align:left;background:none;border:0;padding:11px 12px 10px;border-radius:14px}
+.pad .name{display:flex;align-items:center;gap:8px;font-weight:500;font-size:15px;white-space:nowrap;overflow:hidden;padding-right:28px}
+.pad .led{width:9px;height:9px;border-radius:50%;background:#465670;flex:none}
+.pad.active .led{background:radial-gradient(circle at 35% 35%,#E6F5FF 0 18%,var(--led) 55%,#1E8FE0 100%)}
+.pad canvas{display:block;width:100%;height:40px;margin:8px 0 6px}
+.pad .what{font-size:13px;color:var(--on-panel-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;min-height:19px}
+.pad .what .chg{width:7px;height:7px;border-radius:50%;background:var(--amber);flex:none}
+.pad .what .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pad .what.pending{color:var(--on-panel)}
+/* play button: appears on hover or keyboard focus, always shown on touch screens */
+.pad .pplay{position:absolute;left:12px;top:37px;width:36px;height:36px;border-radius:50%;border:0;background:var(--on-panel);color:var(--ink);display:grid;place-items:center;opacity:0;transform:scale(.85);transition:opacity .15s ease-out,transform .15s ease-out;box-shadow:0 2px 6px rgba(10,18,28,.45)}
+.pad .pplay svg{width:14px;height:14px}
+.pad .pplay:hover{background:#fff}
+.pad:hover .pplay,.pad:focus-within .pplay,.pad .pplay.on{opacity:1;transform:none}
+.extras .pad .pplay{top:34px;width:30px;height:30px}
+@media (hover:none){.pad .pplay{opacity:1;transform:none}}
+.pad .menu-btn{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:9px;border:0;background:none;color:var(--on-panel-dim);display:grid;place-items:center}
+.pad .menu-btn:hover,.pad .menu-btn[aria-expanded="true"]{background:var(--panel-line);color:var(--on-panel)}
+.pad .menu-btn svg{width:16px;height:16px}
+.extras .pad canvas{height:30px}
+
+/* pad menu: one shared element, positioned next to the pad that opened it */
+.menu{position:fixed;z-index:20;min-width:200px;background:var(--surface);color:var(--ink);border-radius:12px;padding:6px;box-shadow:0 10px 30px rgba(24,32,43,.22),0 2px 6px rgba(24,32,43,.12)}
+.menu[hidden]{display:none}
+.menu button,.menu a{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 10px;border-radius:8px;font-size:15px;color:inherit;text-decoration:none}
+.menu button:hover,.menu a:hover,.menu button:focus-visible,.menu a:focus-visible{background:var(--body);outline:none}
+
+/* transport */
+.transport{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:16px 4px 0}
+.play{width:50px;height:50px;border-radius:50%;border:0;background:var(--ink);color:#fff;display:grid;place-items:center;flex:none}
+.play svg{width:20px;height:20px}
+.tempo{display:flex;align-items:center;gap:10px}
+.tempo input{width:170px;accent-color:var(--ink)}
+.tempo output{font-variant-numeric:tabular-nums;min-width:66px}
+.setacts{display:flex;gap:8px;margin-left:auto}
+.hint{color:var(--muted);font-size:14px;margin:10px 4px 0;max-width:78ch}
+.hint kbd{font:inherit;font-size:13px;border:1px solid var(--body-edge);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#F5F7FA}
+.tempohint{color:var(--ink);font-size:15px;background:var(--amber-tint);border-radius:var(--r-ctl);padding:8px 10px 8px 14px;display:flex;align-items:center;gap:12px;margin:12px 0 0}
+.tempohint[hidden]{display:none}
+
+/* editor */
+.editor{margin-top:18px;background:var(--surface);border:1px solid var(--body-edge);border-radius:18px;padding:20px 22px}
+.editor[hidden]{display:none}
+.editor h3{margin:0 0 4px;font-size:19px;font-weight:600}
+.editor p{margin:0 0 14px;color:var(--muted);font-size:15px;max-width:70ch}
+.wave{position:relative;height:140px;border-radius:12px;background:var(--panel);overflow:hidden;touch-action:none}
+.wave canvas{position:absolute;inset:0;width:100%;height:100%}
+.win{position:absolute;top:0;bottom:0;border:2px solid var(--led);background:var(--led-soft);border-radius:8px;cursor:grab}
+.win:active{cursor:grabbing}
+.erow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.erow label{display:flex;gap:7px;align-items:center;color:var(--muted);font-size:15px;margin-left:auto}
+.times{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;margin-top:8px}
+
+/* sample library */
+.library{position:sticky;top:16px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--body-edge);border-radius:20px;overflow:hidden}
+.lib-head{padding:16px 18px 12px;border-bottom:1px solid var(--body);display:grid;gap:10px}
+.lib-title{display:flex;align-items:center;gap:10px}
+.lib-title h2{font-size:19px;font-weight:600;margin:0 auto 0 0}
+.pickers{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:10px}
+.pick{display:grid;gap:4px;min-width:0}
+.pick>span,.pick>label{color:var(--muted);font-size:13px}
+.pick select,#target{font:inherit;font-size:15px;padding:7px 8px;border-radius:9px;border:1px solid var(--body-edge);background:#F5F7FA;color:var(--ink);min-width:0;width:100%}
+.pick .tgt{display:flex;gap:6px;align-items:center}
+.pick .tgt select{flex:1}
+#target{width:76px;flex:none}
+.tempo-help summary{color:var(--muted);font-size:13.5px;cursor:pointer;width:max-content}
+.tempo-help summary:hover{color:var(--ink)}
+.modehelp{color:var(--muted);font-size:13.5px;margin:6px 0 0;line-height:1.45}
+.lib-body{display:flex;flex-direction:column;min-height:0;flex:1}
+.kitview{flex:1;min-height:0;overflow:auto;padding:14px 12px 16px 14px;scrollbar-width:thin;scrollbar-color:#B8C2CF transparent}
+.kh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;margin:-14px -12px 8px -14px;padding:14px 14px 10px 18px;position:sticky;top:-14px;z-index:2;background:var(--surface);border-bottom:1px solid var(--body)}
+.kh h3{margin:0;font-size:17px;font-weight:600}
+.kh p{grid-column:1 / -1;margin:0;color:var(--muted);font-size:14px}
+.kitview .sub{font-size:13px;color:var(--muted);margin:14px 0 4px 46px}
+.frow{display:grid;grid-template-columns:32px minmax(0,1fr) 138px;align-items:center;gap:10px;padding:5px 6px;border-radius:10px;cursor:grab}
+.frow:hover{background:#F3F5F8}
+.frow.onpad{background:var(--led-tint)}
+.frow .tx{min-width:0;display:grid}
+.frow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.frow .ds{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frow .place{display:flex;gap:6px;align-items:center;min-width:0}
+.frow .place select{flex:1;min-width:0}
+.frow .more{font-size:13px;color:var(--muted);white-space:nowrap}
+.frow select{font:inherit;font-size:14px;padding:5px 4px;border-radius:8px;border:1px solid var(--body-edge);background:#F5F7FA;color:var(--muted)}
+.frow select.set{border-color:var(--led);background:var(--surface);color:var(--ink);font-weight:500}
+.pbtn{width:30px;height:30px;border-radius:50%;border:0;background:var(--panel);color:#fff;display:grid;place-items:center}
+.pbtn svg{width:12px;height:12px}
+.empty{color:var(--muted);font-size:15px;padding:24px 6px}
+
+@media (max-width:1180px){
+  .workspace{grid-template-columns:1fr}
+  .library{position:static;max-height:none}
+  .kitview{max-height:70vh}
+  .frow{grid-template-columns:32px minmax(0,1fr) 190px}
+}
+@media (max-width:700px){
+  .wrap{padding:18px 14px 40px}
+  .row{grid-template-columns:1fr}
+  .row h2{margin:0 0 -4px 4px}
+  .pad .rowname{display:none}
+  .extras{grid-template-columns:1fr}
+  .pickers{grid-template-columns:1fr}
+  .frow{grid-template-columns:32px minmax(0,1fr) 120px}
+  .setacts{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>uCreate loader</h1>
+    <span class="status"><span class="dot" id="devdot"></span><span id="devtext">Checking…</span></span>
+    <button class="btn" id="reconnect">Reconnect</button>
+    <button class="btn" id="discard" hidden>Discard changes</button>
+    <button class="btn primary" id="send" disabled>Send to uCreate</button>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <div class="workspace">
+    <div class="device">
+      <section class="panel" aria-label="Sounds on the uCreate">
+        <div class="banks" id="banks"></div>
+        <div class="extras">
+          <div><h2>Recordings</h2><div class="pads" id="recs"></div></div>
+          <div><h2>Voice files</h2><div class="pads" id="voices"></div></div>
+        </div>
+      </section>
+
+      <div class="transport">
+        <button class="play" id="play" aria-label="Play mix"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="playicon" d="M5 3l12 7-12 7z" fill="currentColor"/></svg></button>
+        <div class="tempo">
+          <label for="bpm">uCreate tempo</label>
+          <input id="bpm" type="range" min="60" max="180" value="96">
+          <output id="bpmout">96 BPM</output>
+        </div>
+        <div class="setacts">
+          <button class="btn" id="saveset">Save pads as a set</button>
+          <a class="btn" id="exportset" download="ucreate-set.zip">Download set</a>
+          <button class="btn" id="factoryall">Restore all factory sounds</button>
+        </div>
+      </div>
+      <p class="hint" id="hint">Click a pad to choose what plays in each row, then <kbd>Space</kbd> to play and stop. Drop an audio file on a pad, or drag a loop from Sample packs, to replace it.</p>
+      <div class="tempohint" id="tempohint" hidden><span id="tempotext"></span><button class="btn small" id="click">Play click</button></div>
+
+      <section class="editor" id="editor" hidden aria-live="polite">
+        <h3 id="etitle"></h3>
+        <p id="edesc"></p>
+        <div class="wave" id="wave"><canvas id="ewave"></canvas><div class="win" id="win" tabindex="0" role="slider" aria-label="Selection start"></div></div>
+        <div class="times" id="etimes"></div>
+        <div class="erow">
+          <button class="btn" id="elisten">Listen</button>
+          <button class="btn primary" id="euse">Use this section</button>
+          <button class="btn" id="ecancel">Cancel</button>
+          <label><input type="checkbox" id="enorm" checked> Even out the volume</label>
+        </div>
+      </section>
+    </div>
+
+    <aside class="library" aria-labelledby="packs-h">
+      <div class="lib-head">
+        <div class="lib-title">
+          <h2 id="packs-h">Sample packs</h2>
+          <button class="btn small" id="rescan">Rescan folder</button>
+        </div>
+        <div class="pickers">
+          <label class="pick"><span>Kit</span><select id="kitsel"></select></label>
+          <div class="pick"><label for="playat">Play at</label>
+            <span class="tgt"><select id="playat">
+              <option value="default">96 BPM (default)</option>
+              <option value="kit">Kit's own tempo</option>
+              <option value="custom">Other tempo</option>
+            </select><input type="number" id="target" min="60" max="180" step="1" value="110" aria-label="Other tempo in BPM" hidden></span>
+          </div>
+        </div>
+        <details class="tempo-help"><summary>How tempo works</summary><p class="modehelp" id="modehelp"></p></details>
+      </div>
+      <div class="lib-body">
+        <div class="kitview" id="kitview"><p class="empty">Put folders of WAV or .lop files in your project folder, then press Rescan folder.</p></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="menu" id="padmenu" role="menu" hidden></div>
+<input type="file" id="picker" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a,.flac,.ogg,.lop" hidden>
+
+<script>
+const TOKEN = "__TOKEN__";
+const RATE = 16000;
+let state = null, ctx = null;
+const bufs = {};          // sid -> {key, buf}
+const mix = {};           // group -> sid
+let playing = false, nodes = {}, t0 = 0, phase0 = 0, rate = 1, mixKey = "";
+let oneShot = null;
+
+const $ = id => document.getElementById(id);
+const api = (path, opt = {}) => fetch(path, {...opt, headers: {"X-Token": TOKEN, ...(opt.headers || {})}});
+function audio() { if (!ctx) ctx = new AudioContext(); if (ctx.state === "suspended") ctx.resume(); return ctx; }
+const ICON_PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5l11 6.5-11 6.5z" fill="currentColor"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="currentColor"/></svg>';
+const ICON_MORE = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="13" cy="8" r="1.5" fill="currentColor"/></svg>';
+
+async function load() {
+  const r = await api("/api/state"); state = await r.json(); render();
+  if (state.busy) setTimeout(load, 400);
+}
+
+// Pad audio is cached by the slot's content fingerprint, so a change to one pad
+// refetches only that pad.
+function slotKey(s) { return `${s.rev}|${state.source}`; }
+
+async function buffer(s) {
+  const key = slotKey(s);
+  if (bufs[s.id] && bufs[s.id].key === key) return bufs[s.id].buf;
+  const r = await api(`/api/audio/${s.id}`);
+  const buf = await audio().decodeAudioData(await r.arrayBuffer());
+  bufs[s.id] = {key, buf};
+  return buf;
+}
+
+// One way of naming a sound everywhere on the page: no underscores, no "(120BPM)"
+// (the pack list shows the tempo in its own line).
+const displayName = n => (n || "").replace(/\((from\s+)?\s*\d+(\.\d+)?\s*BPM\s*\)/ig, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
+
+function describe(s) {
+  if (s.pending) return {text: displayName(s.filename), pending: true};
+  if (s.empty) return {text: "Empty"};
+  if (s.isFactory) return {text: s.group === "rec" || s.group === "voice" ? "Factory" : "Factory sound"};
+  if (s.onDevice) return {text: displayName(s.onDevice)};
+  return {text: "Custom sound"};
+}
+
+function padTitle(s) {
+  if (s.group === "rec") return `<span class="rowname">Recording </span>${s.name}`;
+  if (s.group === "voice") return `Voice ${s.num - 12}`;
+  const i = s.label.lastIndexOf(" ");
+  return `<span class="rowname">${s.label.slice(0, i)} </span>${s.label.slice(i + 1)}`;
+}
+
+function padEl(s) {
+  const d = document.createElement("div");
+  d.className = "pad"; d.dataset.sid = s.id;
+  const isLoop = s.group !== "rec" && s.group !== "voice";
+  const active = isLoop && mix[s.group] === s.id;
+  if (active) d.classList.add("active");
+  const w = describe(s);
+  d.innerHTML = `
+    <button class="hit" aria-pressed="${active}" title="${isLoop ? "Choose for this row" : "Play once"}">
+      <span class="name"><span class="led"></span><span>${padTitle(s)}</span></span>
+      <canvas aria-hidden="true"></canvas>
+      <span class="what${w.pending ? " pending" : ""}">${w.pending ? '<span class="chg"></span><span class="sr">Not sent yet: </span>' : ""}<span class="t"></span></span>
+    </button>
+    <button class="pplay" aria-label="Play ${s.label}">${ICON_PLAY}</button>
+    <button class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${s.label}">${ICON_MORE}</button>`;
+  setPlayIcon(d.querySelector(".pplay"), s, oneShotSid === s.id);
+  d.querySelector(".pplay").onclick = () => oneShotSid === s.id ? stopOnce() : playOnce(s);
+  d.querySelector(".what .t").textContent = w.text;
+  d.querySelector(".hit").title = w.text.length > 18 ? w.text : (isLoop ? "Choose for this row" : "Play once");
+  d.querySelector(".hit").onclick = () => isLoop ? toggleMix(s) : playOnce(s);
+  d.querySelector(".menu-btn").onclick = e => openMenu(s, e.currentTarget);
+  d.addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; d.classList.add("drop"); });
+  d.addEventListener("dragleave", () => d.classList.remove("drop"));
+  d.addEventListener("drop", e => { e.preventDefault(); d.classList.remove("drop");
+    const fid = e.dataTransfer.getData("application/x-ucreate-file");
+    if (fid !== "") return assignFile(+fid, s.id);
+    const f = e.dataTransfer.files[0]; if (f) takeFile(s, f); });
+  buffer(s).then(b => drawMini(d.querySelector("canvas"), b)).catch(() => {});
+  return d;
+}
+
+function render() {
+  $("devdot").className = "dot" + (state.device ? " on" : "");
+  $("devtext").textContent = state.busy ? "Working…" : state.device ? state.device : "No uCreate. Showing the sounds from your backup";
+  const n = state.slots.filter(s => s.pending).length;
+  const send = $("send");
+  send.disabled = !n || !state.device || state.busy;
+  send.innerHTML = n ? `<span class="chg" aria-hidden="true"></span>Send ${n} ${n === 1 ? "change" : "changes"} to uCreate` : "Send to uCreate";
+  $("discard").hidden = !n || state.busy;
+  $("reconnect").disabled = state.busy;
+
+  const nt = $("notice");
+  if (state.error) { nt.hidden = false; nt.className = "notice err"; nt.textContent = state.error; }
+  else if (state.busy || state.log.length) { nt.hidden = false; nt.className = "notice log"; nt.textContent = state.log.join("\n"); }
+  else if (!nt.dataset.keep) nt.hidden = true;
+  delete nt.dataset.keep;
+
+  closeMenu();
+  const banks = $("banks"); banks.innerHTML = "";
+  for (const [g, label] of state.groups) {
+    if (!(g in mix)) mix[g] = state.slots.find(s => s.group === g).id;
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<h2>${label}</h2><div class="pads"></div>`;
+    state.slots.filter(s => s.group === g).forEach(s => row.querySelector(".pads").append(padEl(s)));
+    banks.append(row);
+  }
+  $("recs").replaceChildren(...state.slots.filter(s => s.group === "rec").map(padEl));
+  $("voices").replaceChildren(...state.slots.filter(s => s.group === "voice").map(padEl));
+  renderTempoHint();
+  if (packs.kits.length) renderKits();   // the pack list shows which pad each sound is on
+  syncMix();
+}
+
+function note(msg) { const nt = $("notice"); nt.hidden = false; nt.className = "notice"; nt.textContent = msg; nt.dataset.keep = "1"; }
+function showError(msg) { const nt = $("notice"); nt.hidden = false; nt.className = "notice err"; nt.textContent = msg; nt.dataset.keep = "1"; }
+
+/* ---------- pad menu ---------- */
+let menuFor = null;
+function openMenu(s, btn) {
+  if (menuFor && menuFor.sid === s.id) return closeMenu(true);
+  closeMenu();
+  const m = $("padmenu"); m.innerHTML = "";
+  const item = (label, fn) => { const b = document.createElement("button"); b.setAttribute("role", "menuitem"); b.textContent = label; b.onclick = () => { closeMenu(true); fn(); }; m.append(b); };
+  item("Replace with a file…", () => { pickTarget = s; $("picker").click(); });
+  const a = document.createElement("a"); a.setAttribute("role", "menuitem"); a.textContent = "Save as .lop file";
+  a.href = `/api/lop/${s.id}?t=${TOKEN}`; a.download = `${s.name}.lop`; a.onclick = () => closeMenu(true); m.append(a);
+  if (s.pending) item("Undo this change", () => padAction(s, "revert"));
+  if (!s.isFactory || s.pending) item("Restore the factory sound", () => padAction(s, "factory"));
+  const r = btn.getBoundingClientRect();
+  m.hidden = false;
+  const left = Math.min(window.innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth);
+  const below = r.bottom + 6 + m.offsetHeight < window.innerHeight;
+  m.style.left = `${Math.max(8, left)}px`;
+  m.style.top = `${below ? r.bottom + 6 : r.top - m.offsetHeight - 6}px`;
+  btn.setAttribute("aria-expanded", "true");
+  menuFor = {sid: s.id, btn};
+  m.querySelector("[role=menuitem]").focus();
+}
+function closeMenu(refocus) {
+  const m = $("padmenu"); if (m.hidden) return;
+  m.hidden = true;
+  if (menuFor) { menuFor.btn.setAttribute("aria-expanded", "false"); if (refocus && document.contains(menuFor.btn)) menuFor.btn.focus(); }
+  menuFor = null;
+}
+$("padmenu").addEventListener("keydown", e => {
+  const items = [...$("padmenu").querySelectorAll("[role=menuitem]")], i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); closeMenu(true); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  else if (e.key === "Tab") closeMenu();
+});
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#padmenu, .menu-btn")) closeMenu(); });
+addEventListener("resize", () => closeMenu());
+addEventListener("scroll", () => closeMenu(), true);
+
+// The uCreate has no tempo display, so the page tells the user which tempo the pads
+// were prepared for and plays a click to tap the device's tempo along with.
+let tempoTarget = 96;
+function renderTempoHint() {
+  const pads = state.slots.filter(s => s.kind === "loop" && s.group !== "voice");
+  const targets = [...new Set(pads.filter(s => s.target).map(s => Math.round(s.target)))];
+  const native = pads.filter(s => !s.target && !s.empty).length;   // factory or unknown: made for 96
+  const h = $("tempohint"), t = $("tempotext");
+  if (!targets.length || (targets.length === 1 && targets[0] === 96)) { h.hidden = true; stopClick(); return; }
+  h.hidden = false;
+  if (targets.length === 1) {
+    tempoTarget = targets[0];
+    t.textContent = `This set is for ${tempoTarget} BPM. Set the uCreate to it: start the click, then tap the uCreate's BPM button in time with it.`
+      + (native ? ` ${native} pad${native === 1 ? "" : "s"} with 96 BPM sounds, like the factory loops, will play faster and higher.` : "");
+    $("click").hidden = false;
+  } else {
+    t.textContent = `These pads are prepared for different tempos (${targets.join(", ")} BPM), so they won't all sound right together. Load them again with one play-at tempo.`;
+    $("click").hidden = true; stopClick();
+  }
+}
+
+let clickTimer = null, clickNext = 0, clickBeat = 0;
+function blip(at, accent) {
+  const c = audio(), o = c.createOscillator(), g = c.createGain();
+  o.frequency.value = accent ? 1760 : 1320;
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.5, at + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+  o.connect(g).connect(c.destination); o.start(at); o.stop(at + 0.06);
+}
+function startClick(bpm) {
+  const c = audio(); stopClick(); clickNext = c.currentTime + 0.1; clickBeat = 0;
+  clickTimer = setInterval(() => {
+    while (clickNext < c.currentTime + 0.2) { blip(clickNext, clickBeat % 4 === 0); clickNext += 60 / bpm; clickBeat++; }
+  }, 50);
+  $("click").textContent = "Stop click";
+}
+function stopClick() { if (clickTimer) clearInterval(clickTimer); clickTimer = null; $("click").textContent = "Play click"; }
+$("click").onclick = () => clickTimer ? stopClick() : startClick(tempoTarget);
+
+function drawMini(cv, buf) {
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const d = buf.getChannelData(0), step = d.length / w;
+  g.fillStyle = "#49B6FF";
+  for (let x = 0; x < w; x++) {
+    let lo = 1, hi = -1;
+    for (let i = Math.floor(x * step); i < Math.floor((x + 1) * step); i++) { const v = d[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const y1 = (1 - hi) * h / 2, y2 = (1 - lo) * h / 2;
+    g.fillRect(x, y1, 1, Math.max(1, y2 - y1));
+  }
+}
+
+/* ---------- mix playback ---------- */
+function phaseNow(dur) { return ((phase0 + (audio().currentTime - t0) * rate) % dur + dur) % dur; }
+
+// Restart the playing mix only when what it plays has changed, so unrelated updates
+// (a tempo hint, a pack list refresh) don't make it skip.
+function syncMix() {
+  const key = Object.values(mix).filter(Boolean).map(id => `${id}:${state.slots.find(s => s.id === id).rev}`).join(",");
+  if (playing && key !== mixKey) restartMix();
+  mixKey = key;
+}
+
+async function restartMix() {
+  const c = audio();
+  const sids = Object.values(mix).filter(Boolean);
+  const list = await Promise.all(sids.map(id => buffer(state.slots.find(s => s.id === id))));
+  const dur = list[0] ? list[0].duration : 5;
+  const ph = playing && Object.keys(nodes).length ? phaseNow(dur) : 0;
+  Object.values(nodes).forEach(n => { try { n.stop(); } catch (e) {} });
+  nodes = {};
+  if (!playing) return;
+  phase0 = ph; t0 = c.currentTime;
+  sids.forEach((id, i) => {
+    const n = c.createBufferSource(); n.buffer = list[i]; n.loop = true; n.playbackRate.value = rate;
+    n.connect(c.destination); n.start(0, Math.min(ph, list[i].duration - 0.001)); nodes[id] = n;
+  });
+}
+
+function setPlaying(on) {
+  playing = on;
+  $("play").setAttribute("aria-label", on ? "Stop mix" : "Play mix");
+  $("playicon").setAttribute("d", on ? "M5 4h4v12H5zM11 4h4v12h-4z" : "M5 3l12 7-12 7z");
+  restartMix();
+}
+$("play").onclick = () => setPlaying(!playing);
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || e.target.closest("input, select, textarea, button, a, [role=slider], [contenteditable]")) return;
+  e.preventDefault(); setPlaying(!playing);
+});
+$("bpm").oninput = e => {
+  const bpm = +e.target.value; $("bpmout").textContent = `${bpm} BPM`;
+  const c = audio(); if (playing && Object.keys(nodes).length) { const b = Object.values(nodes)[0].buffer; phase0 = phaseNow(b.duration); t0 = c.currentTime; }
+  rate = bpm / 96; Object.values(nodes).forEach(n => n.playbackRate.value = rate);
+};
+
+function toggleMix(s) {
+  audio();
+  mix[s.group] = mix[s.group] === s.id ? null : s.id;
+  render();
+}
+
+// Playing one pad's sound once (the pad's play button, recordings, new sounds).
+let oneShotSid = null;
+function setPlayIcon(btn, s, on) {
+  btn.innerHTML = on ? ICON_STOP : ICON_PLAY;
+  btn.classList.toggle("on", on);
+  btn.setAttribute("aria-label", `${on ? "Stop" : "Play"} ${s.label}`);
+}
+function refreshPlayIcons() {
+  document.querySelectorAll(".pad").forEach(p => {
+    const s = state.slots.find(x => x.id === p.dataset.sid);
+    if (s) setPlayIcon(p.querySelector(".pplay"), s, oneShotSid === s.id);
+  });
+}
+function stopOnce() {
+  if (oneShot) try { oneShot.stop(); } catch (e) {}
+  oneShot = null; oneShotSid = null; refreshPlayIcons();
+}
+async function playOnce(s) {
+  const c = audio(); stopOnce();
+  const n = c.createBufferSource(); n.buffer = await buffer(s); n.playbackRate.value = rate;
+  n.connect(c.destination); n.start(); oneShot = n; oneShotSid = s.id;
+  n.onended = () => { if (oneShot === n) { oneShot = null; oneShotSid = null; refreshPlayIcons(); } };
+  refreshPlayIcons();
+}
+
+/* ---------- pad actions ---------- */
+let pickTarget = null;
+$("picker").onchange = e => { const f = e.target.files[0]; if (f && pickTarget) takeFile(pickTarget, f); e.target.value = ""; };
+
+async function takeFile(s, f) {
+  if (!f.name.toLowerCase().endsWith(".lop")) return openEditor(s, f);
+  const r = await api(`/api/uploadlop/${s.id}`, {method: "POST", body: await f.arrayBuffer(),
+    headers: {"X-Filename": encodeURIComponent(f.name), "Content-Type": "application/octet-stream"}});
+  if (!r.ok) return showError(`${f.name} isn't a .lop file the uCreate can use.`);
+  state = await r.json(); render(); playOnce(state.slots.find(x => x.id === s.id));
+}
+
+async function padAction(s, a) {
+  const r = await api(`/api/${a === "revert" ? "revert" : "factory"}/${s.id}`, {method: "POST"});
+  state = await r.json(); render();
+}
+
+/* ---------- editor ---------- */
+let ed = null;   // {slot, name, buf(mono AudioBuffer), start, len}
+
+async function openEditor(s, file) {
+  const c = audio();
+  let decoded;
+  try { decoded = await c.decodeAudioData(await file.arrayBuffer()); }
+  catch (e) { return showError(`Couldn't read ${file.name}. Try a WAV, AIFF, MP3 or M4A file.`); }
+  const mono = c.createBuffer(1, decoded.length, decoded.sampleRate), m = mono.getChannelData(0);
+  for (let ch = 0; ch < decoded.numberOfChannels; ch++) { const d = decoded.getChannelData(ch); for (let i = 0; i < d.length; i++) m[i] += d[i] / decoded.numberOfChannels; }
+  const need = s.length / RATE;
+  ed = {slot: s, name: file.name, buf: mono, start: 0, len: Math.min(need, mono.duration), need};
+  $("etitle").textContent = `Replace ${s.label} with ${file.name}`;
+  $("edesc").textContent = mono.duration > need
+    ? `The uCreate holds ${need.toFixed(2)} seconds here. Drag the blue box to choose which part to use.`
+    : `This sound is ${mono.duration.toFixed(2)} seconds; the slot holds ${need.toFixed(2)}. The rest will be silent.`;
+  $("editor").hidden = false;
+  drawEditor();
+  $("editor").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest"});
+  $("win").focus({preventScroll: true});
+}
+
+function drawEditor() {
+  const cv = $("ewave"), box = $("wave"), dpr = devicePixelRatio || 1, w = box.clientWidth, h = box.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const d = ed.buf.getChannelData(0), step = d.length / w;
+  g.fillStyle = "#A3B1C2";
+  for (let x = 0; x < w; x++) {
+    let lo = 1, hi = -1;
+    for (let i = Math.floor(x * step); i < Math.floor((x + 1) * step); i++) { const v = d[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    g.fillRect(x, (1 - hi) * h / 2, 1, Math.max(1, (hi - lo) * h / 2));
+  }
+  placeWindow();
+}
+
+function placeWindow() {
+  const w = $("wave").clientWidth, dur = ed.buf.duration;
+  $("win").style.left = `${ed.start / dur * w}px`;
+  $("win").style.width = `${ed.len / dur * w}px`;
+  $("win").setAttribute("aria-valuetext", `${ed.start.toFixed(2)} seconds`);
+  $("etimes").textContent = `${ed.start.toFixed(2)} s – ${(ed.start + ed.len).toFixed(2)} s of ${dur.toFixed(2)} s. Arrow keys move it by 0.1 s, with Shift by 1 s.`;
+}
+
+(() => {
+  const win = $("win"); let dragX = null, startAt = 0;
+  win.addEventListener("pointerdown", e => { dragX = e.clientX; startAt = ed.start; win.setPointerCapture(e.pointerId); });
+  win.addEventListener("pointermove", e => {
+    if (dragX === null) return;
+    const dur = ed.buf.duration, w = $("wave").clientWidth;
+    ed.start = Math.max(0, Math.min(dur - ed.len, startAt + (e.clientX - dragX) / w * dur)); placeWindow();
+  });
+  win.addEventListener("pointerup", () => dragX = null);
+  win.addEventListener("keydown", e => {
+    const step = e.shiftKey ? 1 : 0.1;
+    if (e.key === "ArrowLeft") ed.start = Math.max(0, ed.start - step);
+    else if (e.key === "ArrowRight") ed.start = Math.min(ed.buf.duration - ed.len, ed.start + step);
+    else return;
+    e.preventDefault(); placeWindow();
+  });
+  addEventListener("resize", () => ed && !$("editor").hidden && drawEditor());
+})();
+
+$("elisten").onclick = () => {
+  const c = audio(); stopOnce();
+  const n = c.createBufferSource(); n.buffer = ed.buf; n.connect(c.destination); n.start(0, ed.start, ed.len); oneShot = n;
+};
+$("ecancel").onclick = () => { $("editor").hidden = true; ed = null; };
+$("euse").onclick = async () => {
+  const N = ed.slot.length;
+  const off = new OfflineAudioContext(1, N, RATE);
+  const src = off.createBufferSource(); src.buffer = ed.buf; src.connect(off.destination); src.start(0, ed.start, ed.len);
+  const out = (await off.startRendering()).getChannelData(0);
+  const r = await api(`/api/upload/${ed.slot.id}`, {method: "POST", body: out.buffer,
+    headers: {"X-Filename": encodeURIComponent(ed.name), "X-Normalize": $("enorm").checked ? "1" : "0", "Content-Type": "application/octet-stream"}});
+  if (!r.ok) return showError("Couldn't convert that sound.");
+  const s = ed.slot; state = await r.json(); $("editor").hidden = true; ed = null;
+  if (s.group !== "rec" && s.group !== "voice") mix[s.group] = s.id;
+  render(); playOnce(state.slots.find(x => x.id === s.id));
+};
+
+$("send").onclick = async () => {
+  const n = state.slots.filter(s => s.pending).map(s => s.label).join(", ");
+  if (!confirm(`Write ${n} to the uCreate? Keep it switched on and plugged in until it says it's done.`)) return;
+  await api("/api/write", {method: "POST"}); setTimeout(load, 200);
+};
+$("discard").onclick = async () => {
+  const n = state.slots.filter(s => s.pending).length;
+  if (!confirm(`Discard ${n} unsent ${n === 1 ? "change" : "changes"}? The pads go back to what's on the uCreate.`)) return;
+  const r = await api("/api/revertall", {method: "POST"}); state = await r.json(); render();
+};
+$("factoryall").onclick = async () => {
+  if (!confirm("Put the factory sound back on every pad? Nothing changes on the uCreate until you press Send.")) return;
+  const r = await api("/api/factoryall", {method: "POST"}); state = await r.json(); render();
+  const n = state.slots.filter(s => s.pending).length;
+  note(n ? `Factory sounds are on the pads. Press Send to put them on the uCreate (${n} ${n === 1 ? "change" : "changes"} waiting).` : "All pads show their factory sounds again. The uCreate already has them, so there's nothing to send.");
+};
+$("reconnect").onclick = async () => { await api("/api/refresh", {method: "POST"}); setTimeout(load, 200); };
+
+/* ---------- sample packs ---------- */
+let packs = {kits: [], files: []}, selKit = null, previewNode = null;
+// The play-at tempo: the tempo the user will set the uCreate to. The device plays
+// everything T/96 faster at T BPM, so loops are prepared for T (see ucreate_audio.fit_loop).
+let tempoChoice = "default", customTempo = 110;
+try {
+  tempoChoice = localStorage.getItem("ucreateTempo") || "default";
+  customTempo = +(localStorage.getItem("ucreateCustomTempo") || 110);
+} catch (e) {}
+if (!["default", "kit", "custom"].includes(tempoChoice)) tempoChoice = "default";
+const TEMPOHELP = {
+  default: "Loops are stretched to 96 BPM, keeping their pitch, so they sound right at the uCreate's default tempo and with the factory loops.",
+  kit: "Loops keep their own tempo, with no stretching, so they sound exactly as recorded once the uCreate is set to the kit's tempo. A click helps you tap it in.",
+  custom: n => `Loops are prepared for ${n} BPM: stretched from their own tempo, keeping their pitch. A click helps you tap ${n} into the uCreate.`
+};
+const kitOf = f => packs.kits.find(k => k.id === f.kit);
+function playAt(ownBpm) { return tempoChoice === "default" ? 96 : tempoChoice === "kit" ? (ownBpm || 96) : customTempo; }
+function tempoParam() { return tempoChoice === "kit" ? "kit" : playAt(); }
+function setSlider(t) { $("bpm").value = Math.round(t); $("bpm").oninput({target: $("bpm")}); }
+function setTempoChoice(c) {
+  tempoChoice = c; try { localStorage.setItem("ucreateTempo", c); } catch (e) {}
+  $("playat").value = c;
+  $("target").hidden = c !== "custom"; $("target").value = customTempo;
+  $("modehelp").textContent = c === "custom" ? TEMPOHELP.custom(customTempo) : TEMPOHELP[c];
+}
+$("playat").onchange = e => { setTempoChoice(e.target.value); if (e.target.value === "custom") $("target").focus(); };
+$("target").oninput = e => {
+  const v = Math.round(+e.target.value); if (!(v >= 60 && v <= 180)) return;
+  customTempo = v; try { localStorage.setItem("ucreateCustomTempo", v); } catch (e) {}
+  $("modehelp").textContent = TEMPOHELP.custom(v);
+};
+
+async function loadPacks(rescan) {
+  const r = await api(`/api/packs${rescan ? "?rescan=1" : ""}`); packs = await r.json();
+  if (packs.error) { $("kitview").innerHTML = ""; const p = document.createElement("p"); p.className = "empty"; p.textContent = packs.error; $("kitview").append(p); return; }
+  renderKits();
+}
+
+const kitTitle = k => displayName(k.name);
+const padsFor = fid => state.slots.filter(s => s.file === fid);
+function occupant(s) {
+  if (s.pending) return displayName(s.filename);
+  if (s.onDevice) return displayName(s.onDevice);
+  return s.empty ? "empty" : s.isFactory ? "factory sound" : "custom sound";
+}
+
+// The kit picker: one compact menu, grouped by pack, so most of the library column
+// goes to the loops themselves.
+function renderKits() {
+  const sel = $("kitsel");
+  if (!packs.kits.length) {
+    sel.innerHTML = ""; sel.append(new Option("No sample packs yet", "")); sel.disabled = true;
+    $("kitview").innerHTML = '<p class="empty">No sample packs yet. Put folders of WAV or .lop files in your project folder, then press Rescan folder.</p>';
+    return;
+  }
+  sel.disabled = false;
+  if (selKit === null || !packs.kits.some(k => k.id === selKit)) selKit = packs.kits[0].id;
+  sel.innerHTML = "";
+  let group = null, lastPack = null;
+  for (const k of packs.kits) {
+    if (k.pack !== lastPack) {
+      lastPack = k.pack;
+      group = k.pack === k.name ? sel : sel.appendChild(Object.assign(document.createElement("optgroup"), {label: k.pack.replace(/_/g, " ")}));
+    }
+    const what = k.bpm && k.loops ? `${Math.round(k.bpm)} BPM` : `${k.files.length} sounds`;
+    const on = k.files.some(i => padsFor(i).length) ? ", on pads" : "";
+    group.append(new Option(`${kitTitle(k)} (${what}${on})`, k.id));
+  }
+  sel.value = selKit;
+  // the Play at menu names the selected kit's own tempo
+  const k = packs.kits.find(k => k.id === selKit);
+  $("playat").options[1].text = k && k.bpm && k.loops ? `Kit's own tempo (${Math.round(k.bpm)} BPM)` : "Kit's own tempo";
+  renderKitView();
+}
+$("kitsel").onchange = e => { selKit = +e.target.value; renderKits(); $("kitview").scrollTop = 0; };
+
+function fileDesc(f) {
+  if (f.kind === "lop") return `.lop file, ${f.dur.toFixed(1)} s`;
+  if (f.kind === "oneshot") return `One-shot, ${f.dur.toFixed(f.dur < 1 ? 2 : 1)} s`;
+  const b = f.bars, bpm = Math.round(f.bpm);
+  const guess = f.bpmSource === "guess" ? " (guessed)" : "";
+  if (b === 1) return `1 bar at ${bpm} BPM${guess}, played twice`;
+  if (b > 2) return `${b} bars at ${bpm} BPM${guess}, first 2 used`;
+  return `2 bars at ${bpm} BPM${guess}`;
+}
+
+function renderKitView() {
+  const k = packs.kits.find(k => k.id === selKit), v = $("kitview");
+  if (!k) return;
+  const keepScroll = v.scrollTop;
+  const fs = k.files.map(i => packs.files[i]);
+  const loops = fs.filter(f => f.kind === "loop"), others = fs.filter(f => f.kind !== "loop");
+  const named = fs.some(f => f.hint);
+  v.innerHTML = `<div class="kh"><h3></h3><button class="btn small" id="loadkit"></button><p></p></div>`;
+  v.querySelector("h3").textContent = kitTitle(k);
+  const lk = v.querySelector("#loadkit");
+  lk.textContent = named ? "Load set onto pads" : "Load kit onto pads";
+  lk.title = named ? "Puts each sound back on its own pad" : "Fills the 12 button pads from this kit";
+  const onPads = fs.filter(f => padsFor(f.id).length).length;
+  v.querySelector("p").textContent = (named ? "A saved set: each sound goes back to its own pad."
+    : `${loops.length} loop${loops.length === 1 ? "" : "s"}${others.length ? `, ${others.length} one-shot${others.length === 1 ? "" : "s"}` : ""}${k.bpm && loops.length ? ` at ${Math.round(k.bpm)} BPM` : ""}.`)
+    + (onPads ? ` ${onPads} ${onPads === 1 ? "is" : "are"} on pads.` : "");
+  lk.disabled = !loops.length && !named;
+  const addRows = (list, title) => {
+    if (!list.length) return;
+    if (title) { const t = document.createElement("div"); t.className = "sub"; t.textContent = title; v.append(t); }
+    for (const f of list) {
+      const on = padsFor(f.id);
+      const row = document.createElement("div"); row.className = "frow" + (on.length ? " onpad" : ""); row.draggable = true;
+      row.innerHTML = `<button class="pbtn"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l12 7-12 7z" fill="currentColor"/></svg></button>
+        <span class="tx"><span class="nm"></span><span class="ds"></span></span>
+        <span class="place"><select></select></span>`;
+      const sel = row.querySelector("select");
+      sel.setAttribute("aria-label", `Pad for ${displayName(f.name)}`);
+      sel.append(new Option(on.length ? "Not on a pad" : "Put on a pad…", ""));
+      // Every pad, with what's on it now, so the list and the pads always agree.
+      for (const s of state.slots) sel.append(new Option(s.file === f.id ? s.label : `${s.label}: ${occupant(s)}`, s.id));
+      sel.value = on.length ? on[0].id : "";
+      if (on.length) sel.classList.add("set");
+      if (on.length > 1) {
+        const m = document.createElement("span"); m.className = "more";
+        m.textContent = `+${on.length - 1}`; m.title = `Also on ${on.slice(1).map(s => s.label).join(", ")}`;
+        row.querySelector(".place").append(m);
+      }
+      const full = displayName(f.name), kt = kitTitle(k);
+      row.querySelector(".nm").textContent = full.toLowerCase().startsWith(kt.toLowerCase() + " ") ? full.slice(kt.length + 1) : full;
+      row.querySelector(".nm").title = f.name;
+      row.querySelector(".ds").textContent = fileDesc(f);
+      row.querySelector(".pbtn").setAttribute("aria-label", `Preview ${displayName(f.name)}`);
+      row.querySelector(".pbtn").onclick = () => previewFile(f);
+      sel.onchange = () => placeFile(f, sel.value, on);
+      row.addEventListener("dragstart", e => { e.dataTransfer.setData("application/x-ucreate-file", String(f.id)); e.dataTransfer.effectAllowed = "copy"; });
+      v.append(row);
+    }
+  };
+  addRows(loops, others.length && loops.length ? "Loops" : "");
+  addRows(others, loops.length ? "One-shots and other sounds, placed as they are" : "");
+  lk.onclick = () => loadKit(k);
+  v.scrollTop = keepScroll;
+}
+
+async function previewFile(f) {
+  const c = audio();
+  if (previewNode) try { previewNode.stop(); } catch (e) {}
+  const slot = f.kind === "loop" ? "L1" : "A";
+  const r = await api(`/api/preview/${f.id}?slot=${slot}&tempo=${tempoParam()}`);
+  if (!r.ok) return showError(`Couldn't convert ${displayName(f.name)}.`);
+  const buf = await c.decodeAudioData(await r.arrayBuffer());
+  // Play it the way the uCreate will when set to the play-at tempo: sped up by T/96.
+  const t = playAt(f.bpm || (kitOf(f) || {}).bpm);
+  const n = c.createBufferSource(); n.buffer = buf; n.playbackRate.value = t / 96; n.connect(c.destination); n.start(); previewNode = n;
+}
+
+// The pack list's pad menu: choosing a pad moves the sound there (a change that hasn't
+// been sent yet is taken off its old pad); "Not on a pad" takes it off its pads.
+async function placeFile(f, sid, on) {
+  const unsent = on.filter(s => s.pending && s.id !== sid);
+  const sent = on.filter(s => !s.pending);
+  if (sid) await assignFile(f.id, sid);
+  for (const s of unsent) { const r = await api(`/api/revert/${s.id}`, {method: "POST"}); state = await r.json(); }
+  render();
+  if (!sid && sent.length) note(`${displayName(f.name)} is already on the uCreate (${sent.map(s => s.label).join(", ")}). To change that pad, put another sound on it or restore its factory sound.`);
+}
+
+async function assignFile(fid, sid) {
+  const r = await api("/api/assign", {method: "POST", body: JSON.stringify({file: fid, slot: sid, tempo: tempoParam()})});
+  const d = await r.json(); if (!r.ok) return showError(d.error || "Couldn't convert that sound.");
+  state = d; const s = state.slots.find(x => x.id === sid);
+  if (s.target) setSlider(s.target);
+  if (s.group !== "rec" && s.group !== "voice") mix[s.group] = s.id;
+  render(); playOnce(s);
+}
+
+async function loadKit(k) {
+  const b = $("loadkit"), label = b.textContent; b.disabled = true; b.textContent = "Converting…";
+  const r = await api("/api/assignkit", {method: "POST", body: JSON.stringify({kit: k.id, tempo: tempoParam()})});
+  const d = await r.json();
+  if (!r.ok) { b.disabled = false; b.textContent = label; return showError(d.error || "Couldn't load that kit."); }
+  state = d;
+  setSlider(playAt(k.bpm));   // the mix preview now plays like the uCreate at that tempo
+  render();
+  const n = state.slots.filter(s => s.pending).length;
+  note(`Loaded ${kitTitle(k)} onto the pads. Nothing is on the uCreate until you press Send (${n} ${n === 1 ? "change" : "changes"} waiting).`);
+}
+
+$("rescan").onclick = () => loadPacks(true);
+$("exportset").href = `/api/set.zip?t=${TOKEN}`;
+$("saveset").onclick = async () => {
+  const name = prompt("Name for this set", "My set"); if (!name) return;
+  const r = await api("/api/saveset", {method: "POST", body: JSON.stringify({name})});
+  const d = await r.json(); if (!r.ok) return showError(d.error || "Couldn't save the set.");
+  state = d; await loadPacks(false);
+  const k = packs.kits.find(k => k.name === d.saved); if (k) selKit = k.id;
+  render();
+  note(`Saved as "Saved sets/${d.saved}" in your project folder. It's now in Sample packs.`);
+};
+
+setTempoChoice(tempoChoice);
+load().then(() => { renderTempoHint(); const t = state.slots.find(s => s.target); if (t) setSlider(t.target); return loadPacks(false); });
+</script>
+</body>
+</html>

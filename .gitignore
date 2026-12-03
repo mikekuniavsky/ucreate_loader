@@ -1,0 +1,28 @@
+# Your uCreate's memory: Mattel's firmware and factory sounds. Everyone makes their
+# own with ucreate_probe.py --dump, and it's copyrighted, so never commit it.
+ucreate_flash.bin
+*.bin
+check*/
+
+# Audio that isn't ours to share
+factory_loops/
+musicradar-*/
+Saved sets/
+*.wav
+*.lop
+*.zip
+
+# Other people's projects and documents (credited and linked in the README)
+u-load/
+*.pdf
+
+# What this machine last sent to its uCreate
+ucreate_studio_state.json
+
+# Probe output
+probe_log.txt
+
+# Python and macOS clutter
+__pycache__/
+*.pyc
+.DS_Store

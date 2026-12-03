@@ -1,0 +1,2 @@
+pyusb>=1.2      # USB access to the uCreate (also needs libusb: brew install libusb)
+numpy>=1.21     # sound conversion, tempo fitting and sample packs
