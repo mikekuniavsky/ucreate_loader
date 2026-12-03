@@ -1,5 +1,7 @@
 # uCreate loader
 
+![alt text](https://github.com/mikekuniavsky/ucreate_loader/blob/main/uCreate%20loader%20Screenshot%202026-12-03.png?raw=true "uCreate loader screenshot")
+
 Load your own sounds onto a Mattel/Radica **uCreate Music** (N9496, 2009): the 12 loop
 buttons (back beats, riffs, licks, runs), the two built-in voice files, and recordings A and B.
 It runs on a current Mac with no extra drivers. Linux should also work.
